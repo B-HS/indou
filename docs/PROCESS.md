@@ -157,7 +157,14 @@ Chrome 일반 창과 시크릿 창이 함께 있을 때 다른 앱에서 ⌘Tab�
 - [x] 원인 확인 — (A) 네이티브 ⌘Tab 켜짐(기본값)이면 Dock 이 통과된 ⌘Tab 을 처리, (B) 녹화 직후 ⌘ 를 누른 채 들어온 Tab 반복이 새 트리거와 일치해 Indou 스위처가 커밋. 둘 다 0.1.10 에서 재현
 - [x] 녹화 중과 녹화 후 모디파이어 해제 전까지 트리거 감지·네이티브 ⌘Tab 을 막고, 앱 종료 시 실제 비활성 상태 기준으로 복원
 - [x] `swift build`·`swift test`(53) + 서명 debug 앱 합성 입력 A/B 6회 — 수정본 전환 없음·⌘⇥ 기록·해제 후 트리거 정상
-- [x] 버그 문서(`docs/bug/0006`)·QA·보조 스크립트 기록 후 관련 파일만 커밋·`dev` push
+- [x] 버그 문서(`docs/bug/0006`)·QA·보조 스크립트 기록 후 관련 파일만 커밋·`dev` push — `47f08dc`
+
+## M14 — v0.2.0 prod 릴리스 (2026-12-07)
+`release.yml` 은 prod push 시 patch 로 자동 실행되므로, push 실행을 취소하고 `workflow_dispatch` minor 로 v0.2.0 을 만든다.
+- [x] `prod` 를 `dev`(`47f08dc`)로 fast-forward push 하고 자동 patch 실행 `47798127658` 취소 — v0.1.11 미생성
+- [x] `release.yml` 을 `prod` 에서 `version_bump=minor` 로 실행 — run `47798203042` 성공
+- [x] 태그 `v0.2.0`→`47f08dc`, zip 체크섬·버전 0.2.0·codesign·stapler 확인 후 릴리스 노트 본문 교체
+- [x] 릴리스 기록(`docs/history/0007-v0.2.0-release.md`) 커밋 후 `dev` push. 문서 전용 커밋이라 `prod` 에는 다음 릴리스 때 함께 반영
 
 ## 검증 메모
 - 매 마일스톤 `swift build`(+해당 시 `swift test`).

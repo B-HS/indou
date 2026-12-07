@@ -41,6 +41,7 @@ B 는 키 반복이 빠를수록 잘 일어난다. 재현 환경은 `InitialKeyR
 - 실행 6 에서 `CGSIsSymbolicHotKeyEnabled(1)` 은 녹화 전 `true`, 녹화 중 `false`, ⌘ 해제 후 `true` 였다.
 - 같은 OS 에서 `CGSSetSymbolicHotKeyEnabled(1·2, false)` 가 실제 Dock 전환을 막는 것도 Indou 종료 상태 A/B 로 확인했다(켜짐: Chrome→Messages 전환, 꺼짐: 전환 없음).
 - `swift build`, `swift test` 11 suites·53 tests 통과, `scripts/build-app.sh debug` 서명 검증 통과.
+- `v0.2.0` 으로 prod 릴리스했다(`47f08dc`, release run `47798203042`).
 
 ## 남은 위험
 
