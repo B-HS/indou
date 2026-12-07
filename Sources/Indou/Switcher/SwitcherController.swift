@@ -83,26 +83,45 @@ final class SwitcherController {
 
     /// While recording a shortcut in Settings, pass all keys through so the
     /// recorder field can capture them instead of triggering the switcher.
-    var isRecordingShortcut = false
+    /// Triggers and native ⌘Tab stay suspended until the recorded modifiers are
+    /// released, so neither the Dock nor a key repeat can switch windows.
+    var isRecordingShortcut = false {
+        didSet {
+            guard isRecordingShortcut != oldValue else { return }
+            isAwaitingRecordedModifierRelease = !isRecordingShortcut && eventTap.isRunning &&
+                !ModifierFlags(rawValue: UInt(CGEventSource.flagsState(.combinedSessionState).rawValue)).triggerModifiers.isEmpty
+            applyNativeCommandTab()
+        }
+    }
+
+    private var isAwaitingRecordedModifierRelease = false
+    private var isNativeCommandTabSuppressed = false
+
+    private func finishRecordedModifierRelease() {
+        isAwaitingRecordedModifierRelease = false
+        applyNativeCommandTab()
+    }
 
     // MARK: - Native ⌘Tab
 
-    /// Apply the persisted "disable native ⌘Tab" setting (called on launch).
+    /// Apply the persisted "disable native ⌘Tab" setting, also suppressing it around shortcut recording.
     func applyNativeCommandTab() {
-        NativeHotkeyResolver.setNativeCommandTabEnabled(!store.settings.advanced.disableNativeCmdTab)
+        let shouldSuppress = store.settings.advanced.disableNativeCmdTab || isRecordingShortcut || isAwaitingRecordedModifierRelease
+        NativeHotkeyResolver.setNativeCommandTabEnabled(!shouldSuppress)
+        isNativeCommandTabSuppressed = shouldSuppress
     }
 
     /// Live toggle from Settings: persist and apply immediately.
     func setDisableNativeCmdTab(_ disabled: Bool) {
         store.update { $0.advanced.disableNativeCmdTab = disabled }
-        NativeHotkeyResolver.setNativeCommandTabEnabled(!disabled)
+        applyNativeCommandTab()
     }
 
     /// Re-enable the native switcher (call on quit so we never leave ⌘Tab off).
     func restoreNativeCommandTab() {
-        if store.settings.advanced.disableNativeCmdTab {
-            NativeHotkeyResolver.setNativeCommandTabEnabled(true)
-        }
+        guard isNativeCommandTabSuppressed else { return }
+        NativeHotkeyResolver.setNativeCommandTabEnabled(true)
+        isNativeCommandTabSuppressed = false
     }
 
     // MARK: - Event wiring
@@ -145,6 +164,10 @@ final class SwitcherController {
 
     private func handleKeyDown(modifiers: ModifierFlags, keyCode: UInt16) -> Bool {
         if isRecordingShortcut { return false }
+        if isAwaitingRecordedModifierRelease {
+            if !modifiers.triggerModifiers.isEmpty { return true }
+            finishRecordedModifierRelease()
+        }
         if !sessionActive {
             guard let profile = ShortcutMatcher.firstMatch(in: store.settings.profiles, modifiers: modifiers, keyCode: keyCode) else {
                 return false
@@ -201,6 +224,9 @@ final class SwitcherController {
     }
 
     private func handleFlagsChanged(_ modifiers: ModifierFlags) {
+        if isAwaitingRecordedModifierRelease, modifiers.triggerModifiers.isEmpty {
+            finishRecordedModifierRelease()
+        }
         guard sessionActive, !persistent, let profile = activeProfile else { return }
         if ShortcutMatcher.holdReleased(profile, currentModifiers: modifiers) {
             Log.hotkey.info("hold released → commit")
