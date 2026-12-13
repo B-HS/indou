@@ -69,3 +69,22 @@ reload Task 세션 클로버링(`sessionGeneration` 토큰), `ExceptionMatcher.w
 카운트), `wordStarts` 대문자 연속 경계, ShortcutRecorder `isRecordingShortcut` 고착(onDisappear+창닫힘 리셋),
 메뉴바 아이콘 토글 반영(`withObservationTracking`+reopen 으로 Settings 진입), MRU 형제 역전(포커스 창 재스탬프).
 → **확정 12건 전부 수정.** 상세는 감사 문서.
+
+---
+
+## 창 최근 사용 순서와 닫기 동작 (2026-12-13)
+
+> 배경과 검증: [`docs/bug/0007-alt-tab-order-and-background-quit.md`](../bug/0007-alt-tab-order-and-background-quit.md).
+
+| 항목 | 구현 |
+|------|------|
+| 포커스 관찰 | `WindowFocusTracker`: regular 앱마다 `AXObserver`(`kAXFocusedWindowChangedNotification` · `kAXMainWindowChangedNotification`), 앱 활성화와 옵저버 등록 완료 시 포커스 창 조회. 옵저버 등록은 off-main, run loop source 는 메인 |
+| 전면 앱 판정 | `WindowServerInfo.frontmostPID()`(`_SLPSGetFrontProcess`) 우선, 없으면 `NSWorkspace.frontmostApplication`. 전면 앱의 변화만 기록 |
+| 순서 저장 | `FocusHistory`(IndouKit). 창 id 별 단조 증가 스탬프. 앱 단위 활성화 순서는 쓰지 않는다 |
+| 미기록 창 | `WindowState.stackingRank`(화면 앞뒤 순서) → 창 id 순 |
+| 열 때 보정 | 전면 앱의 포커스 창을 맨 앞으로 기록. 커밋 후 1초 안에 확인 보고가 없으면 커밋한 창을 현재 창으로 본다 |
+| 첫 선택 | `GridNavigator.initialIndex(count:currentIndex:steps:)`. 실제 창 범위 안에서 현재 창 기준 |
+| 앱 엔트리 활성화 | `NSWorkspace.openApplication`. `NSRunningApplication.activate()` 는 백그라운드 앱에서 무시됨 |
+| 닫기 | 앱의 마지막 창이면 앱 종료(`quitAppWhenLastWindowCloses`, Finder 제외). 2초 뒤에도 창 없이 살아 있는 앱은 재요청 시 `forceTerminate()` |
+
+위 "설계 ↔ 구현 차이" 표와 감사 수정 항목의 `appActivationOrder` · `windowFocusOrder` · MRU 형제 재스탬프 설명은 이 구조로 대체됐다.

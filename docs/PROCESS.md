@@ -166,6 +166,20 @@ Chrome 일반 창과 시크릿 창이 함께 있을 때 다른 앱에서 ⌘Tab�
 - [x] 태그 `v0.2.0`→`47f08dc`, zip 체크섬·버전 0.2.0·codesign·stapler 확인 후 릴리스 노트 본문 교체
 - [x] 릴리스 기록(`docs/history/0007-v0.2.0-release.md`) 커밋 후 `dev` push. 문서 전용 커밋이라 `prod` 에는 다음 릴리스 때 함께 반영
 
+## M15 — Alt+Tab 동작 정합성 + 빨간 버튼 앱 종료 (2026-12-13)
+사용자 보고: Windows Alt+Tab 처럼 동작하지 않는 느낌, 빨간 버튼으로 닫아도 앱이 백그라운드에 남음. 실기 설정은 ⌘Tab 트리거·네이티브 ⌘Tab 끔·`showBackgroundApps` 켬. 상세 `docs/bug/0007-alt-tab-order-and-background-quit.md`.
+- [x] 원인 확정 — 창별 MRU 가 Indou 커밋과 앱 활성화만 반영, 한 번 찍힌 창 스탬프가 앱 활성화보다 우선, 미기록 창은 Dictionary 순서, 정지 커서 호버가 선택을 가로챔
+- [x] 창 포커스 추적(`WindowFocusTracker` AX observer + 앱 활성화·옵저버 등록 시 포커스 창 조회)과 z-order 보조 정렬로 MRU 교체
+- [x] 첫 선택을 현재 창 기준으로 계산(현재 창이 목록에 없으면 가장 최근 창, 앱 엔트리에는 떨어지지 않음)
+- [x] 마우스가 실제로 움직였을 때만 호버 선택
+- [x] 창 없는 앱 엔트리 선택 시 `NSWorkspace.openApplication` 으로 앞으로 가져옴
+- [x] Summon delay 설정 실제 적용, 이벤트 탭 복구 시 모디파이어 상태 재동기화
+- [x] 빨간 버튼: 앱의 마지막 창이면 앱 종료(`general.quitAppWhenLastWindowCloses`, 기본 켬), 2초 뒤 재요청 시 창 없는 앱 강제 종료
+- [x] `swift test` 13 suites·63 tests, 서명 debug 앱 합성 입력 9개 시나리오 통과
+- [x] 버그·QA·아키텍처·결정 문서와 보조 스크립트(`docs/utils/alt-tab-behavior/`) 기록
+- [x] 관련 파일 커밋·`dev` push — `003869c`(전환 순서), `a2c4a06`(앱 종료)
+- 하지 않은 것: 숨긴(⌘H) 앱 `isHidden` 채우기와 keyUp 흡수는 문제를 재현하지 못해 넣지 않음. 설치본 교체와 릴리스는 사용자 결정 대기
+
 ## 검증 메모
 - 매 마일스톤 `swift build`(+해당 시 `swift test`).
 - 단위 테스트 실 작성 전 사용자에게 범위 재확인(컨벤션).
