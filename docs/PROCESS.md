@@ -180,6 +180,13 @@ Chrome 일반 창과 시크릿 창이 함께 있을 때 다른 앱에서 ⌘Tab�
 - [x] 관련 파일 커밋·`dev` push — `003869c`(전환 순서), `a2c4a06`(앱 종료)
 - 하지 않은 것: 숨긴(⌘H) 앱 `isHidden` 채우기와 keyUp 흡수는 문제를 재현하지 못해 넣지 않음. 설치본 교체와 릴리스는 사용자 결정 대기
 
+## M16 — v0.2.1 prod 릴리스 (2026-12-13)
+사용자 승인 후 `prod` 를 `dev`(`d84cc2d`)로 fast-forward push 해 `release.yml` 의 자동 patch 실행으로 v0.2.1 을 만든다.
+- [x] `prod` fast-forward push — `47f08dc..d84cc2d`, release run `49107118662` 시작
+- [x] 실행 `49107118662` 성공, 태그 `v0.2.1`→`d84cc2d`, zip 체크섬·버전 0.2.1·codesign·stapler 확인
+- [x] 릴리스 노트 본문 교체
+- [x] 릴리스 기록(`docs/history/0008-v0.2.1-release.md`) 커밋 후 `dev` push. 문서 전용 커밋이라 `prod` 에는 다음 릴리스 때 함께 반영
+
 ## 검증 메모
 - 매 마일스톤 `swift build`(+해당 시 `swift test`).
 - 단위 테스트 실 작성 전 사용자에게 범위 재확인(컨벤션).
