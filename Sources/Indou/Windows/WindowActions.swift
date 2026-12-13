@@ -87,14 +87,6 @@ enum WindowActions {
         runSerially(windows) { setMinimized($0, true) }
     }
 
-    /// Quits each distinct app once, even if several of its windows are selected.
-    static func quitApps(_ windows: [LiveWindow]) {
-        let pids = Set(windows.map { $0.state.pid })
-        for pid in pids {
-            quitApp(pid: pid)
-        }
-    }
-
     /// Spaces out AX commands so fullscreen-exit delays don't pile up and drop.
     private static func runSerially(_ windows: [LiveWindow], _ body: @escaping @MainActor (LiveWindow) -> Void) {
         for (offset, window) in windows.enumerated() {

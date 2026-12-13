@@ -9,6 +9,8 @@ import PrivateWindowServer
 final class SwitcherController {
     private static let commitConfirmationWindow: Duration = .seconds(1)
     private static let hoverMoveThreshold: CGFloat = 3
+    private static let forceQuitGrace: Duration = .seconds(2)
+    private static let finderBundleID = "com.apple.finder"
     private static let loggedWindowCount = 8
 
     private let store: PreferenceStore
@@ -35,6 +37,8 @@ final class SwitcherController {
     private var focusHistory = FocusHistory()
     private var unconfirmedCommit: (id: WindowID, deadline: ContinuousClock.Instant)?
     private var hoverAnchor = CGPoint.zero
+    private var closedWindowIDs: Set<WindowID> = []
+    private var quitRequests: [pid_t: ContinuousClock.Instant] = [:]
 
     init(store: PreferenceStore) {
         self.store = store
@@ -202,13 +206,16 @@ final class SwitcherController {
         case KeyCode.keyJ where store.settings.input.vimKeysEnabled:
             move(.down)
         case KeyCode.w:
-            actionOnSelected { WindowActions.close($0) }
+            if let selected = model.selectedWindow, let live = liveByID[selected.id] {
+                close([live])
+                refreshAfterAction()
+            }
         case KeyCode.m:
             actionOnSelected { WindowActions.toggleMinimized($0) }
         case KeyCode.f:
             actionOnSelected { WindowActions.toggleFullscreen($0) }
         case KeyCode.q:
-            if let pid = model.selectedWindow?.pid { WindowActions.quitApp(pid: pid) }
+            if let pid = model.selectedWindow?.pid { requestQuit(pid: pid) }
             closeSession(commit: false)
         default:
             break
@@ -255,6 +262,7 @@ final class SwitcherController {
         model.windows = []
         model.selectedIndex = 0
         liveByID = [:]
+        closedWindowIDs = []
         model.multiSelected = []
         model.searchQuery = ""
         thumbnails.cancelPendingCaptures()
@@ -268,6 +276,7 @@ final class SwitcherController {
         guard sessionActive, generation == sessionGeneration else { return }
         let live = snapshot.windows
         let currentWindowID = resolveCurrentWindow(observed: snapshot.focusedWindowID)
+        quitRequests = quitRequests.filter { request in live.contains { $0.state.pid == request.key } }
         if store.settings.appearance.showThumbnails {
             thumbnails.updateContent(enumerator.shareableWindows, keeping: Set(live.map { $0.state.id }))
         }
@@ -432,13 +441,13 @@ final class SwitcherController {
             guard let target = live.first else { closeSession(commit: false); return }
             focusAfterClosing(target)
         case .close:
-            WindowActions.closeAll(live)
+            close(live)
             refreshAfterAction()
         case .minimize:
             WindowActions.minimizeAll(live)
             refreshAfterAction()
         case .quitApp:
-            WindowActions.quitApps(live)
+            for pid in Set(live.map(\.state.pid)) { requestQuit(pid: pid) }
             refreshAfterAction()
         }
     }
@@ -451,13 +460,36 @@ final class SwitcherController {
 
     private func closeWindow(_ id: WindowID) {
         guard let live = liveByID[id] else { return }
-        // App stand-in has no window to close — the red button quits the app.
-        if live.state.isAppEntry {
-            WindowActions.quitApp(pid: live.state.pid)
-        } else {
-            WindowActions.close(live)
-        }
+        close([live])
         refreshAfterAction()
+    }
+
+    /// Closes the given windows. An app stand-in has no window, so closing it
+    /// quits the app; so does closing an app's last window when that setting is on.
+    private func close(_ targets: [LiveWindow]) {
+        closedWindowIDs.formUnion(targets.map(\.state.id))
+        let quitting = targets.filter { $0.state.isAppEntry || isLastWindowClosed(of: $0.state) }
+        let quittingPIDs = Set(quitting.map(\.state.pid))
+        WindowActions.closeAll(targets.filter { !quittingPIDs.contains($0.state.pid) })
+        for pid in quittingPIDs { requestQuit(pid: pid) }
+    }
+
+    private func isLastWindowClosed(of app: WindowState) -> Bool {
+        guard store.settings.general.quitAppWhenLastWindowCloses, app.appBundleID != Self.finderBundleID else { return false }
+        return !liveByID.values.contains {
+            $0.state.pid == app.pid && !$0.state.isAppEntry && !closedWindowIDs.contains($0.state.id)
+        }
+    }
+
+    /// Asks the app to quit. An app that ignored an earlier request and shows no
+    /// window (so it cannot be waiting on a save prompt) is force-terminated.
+    private func requestQuit(pid: pid_t) {
+        let now = ContinuousClock.now
+        let wasIgnored = quitRequests[pid].map { now - $0 >= Self.forceQuitGrace } ?? false
+        let force = wasIgnored && !WindowStacking.hasOnScreenWindow(pid: pid)
+        if !force { quitRequests[pid] = quitRequests[pid] ?? now }
+        Log.windows.info("quit pid=\(pid) force=\(force)")
+        WindowActions.quitApp(pid: pid, force: force)
     }
 
     private func windowAction(_ id: WindowID, _ body: (LiveWindow) -> Void) {

@@ -77,6 +77,12 @@ struct GeneralPane: View {
                 .toggleStyle(.switch)
                 Text("Also list running apps that have no open window, like the Force Quit Applications list.")
                     .font(.system(size: 10)).foregroundStyle(.secondary)
+                Toggle(isOn: store.binding(\.general.quitAppWhenLastWindowCloses)) {
+                    Text("Quit app when closing its last window").font(.system(size: 12))
+                }
+                .toggleStyle(.switch)
+                Text("Closing an app's only window from the switcher quits the app instead of leaving it running in the background. Closing a background app again force quits it if it ignored the first request.")
+                    .font(.system(size: 10)).foregroundStyle(.secondary)
             }
         }
     }

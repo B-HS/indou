@@ -10,6 +10,9 @@ public struct GeneralSettings: Codable, Sendable, Equatable {
     public var language: AppLanguage = .system
     public var showOnScreen: ShowOnScreen = .includingMouse
     public var showBackgroundApps: Bool = false
+    /// Closing an app's last window from the switcher quits the app instead of
+    /// leaving it running without a window.
+    public var quitAppWhenLastWindowCloses: Bool = true
 
     public init() {}
 
@@ -21,6 +24,7 @@ public struct GeneralSettings: Codable, Sendable, Equatable {
         d.language = try c.decodeIfPresent(AppLanguage.self, forKey: .language) ?? d.language
         d.showOnScreen = try c.decodeIfPresent(ShowOnScreen.self, forKey: .showOnScreen) ?? d.showOnScreen
         d.showBackgroundApps = try c.decodeIfPresent(Bool.self, forKey: .showBackgroundApps) ?? d.showBackgroundApps
+        d.quitAppWhenLastWindowCloses = try c.decodeIfPresent(Bool.self, forKey: .quitAppWhenLastWindowCloses) ?? d.quitAppWhenLastWindowCloses
         self = d
     }
 }

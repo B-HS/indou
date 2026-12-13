@@ -26,6 +26,14 @@ struct SettingsSchemaTests {
         #expect(s.profiles.count == ShortcutProfile.defaults.count)
     }
 
+    @Test("이전 설정 파일에는 마지막 창 종료 옵션이 없으므로 기본값 켜짐")
+    func lastWindowQuitDefaultsOn() throws {
+        let json = #"{"general":{"showBackgroundApps":true}}"#
+        let decoded = try SettingsCodec.decode(Data(json.utf8))
+        #expect(decoded.general.showBackgroundApps)
+        #expect(decoded.general.quitAppWhenLastWindowCloses)
+    }
+
     @Test("빈 JSON 객체도 전체 기본값")
     func emptyObject() throws {
         let s = try SettingsCodec.decode("{}".data(using: .utf8)!)
