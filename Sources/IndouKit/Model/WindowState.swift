@@ -41,6 +41,10 @@ public struct WindowState: Identifiable, Sendable, Equatable {
 
     /// Monotonic counter assigned when the window was last focused (MRU order).
     public var lastFocusOrder: Int
+    /// Front-to-back position in the window server's on-screen stacking order
+    /// (0 = frontmost). `Int.max` when the window is not on screen. Breaks ties
+    /// between windows whose focus was never observed.
+    public var stackingRank: Int
     /// Monotonic counter assigned when the window first appeared.
     public var creationOrder: Int
 
@@ -62,6 +66,7 @@ public struct WindowState: Identifiable, Sendable, Equatable {
         windowLevel: Int = 0,
         isAppEntry: Bool = false,
         lastFocusOrder: Int = 0,
+        stackingRank: Int = .max,
         creationOrder: Int = 0
     ) {
         self.id = id
@@ -81,6 +86,7 @@ public struct WindowState: Identifiable, Sendable, Equatable {
         self.windowLevel = windowLevel
         self.isAppEntry = isAppEntry
         self.lastFocusOrder = lastFocusOrder
+        self.stackingRank = stackingRank
         self.creationOrder = creationOrder
     }
 }

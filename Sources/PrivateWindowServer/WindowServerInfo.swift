@@ -16,6 +16,14 @@ public enum WindowServerInfo {
         return _AXUIElementGetWindow(axWindow, &wid) == .success ? wid : nil
     }
 
+    /// The pid the window server currently treats as frontmost, or `nil` when the
+    /// private symbols are unavailable. Unlike `NSWorkspace.frontmostApplication`
+    /// it reflects a focus switch immediately.
+    public static func frontmostPID() -> pid_t? {
+        let pid = SkyLightSymbols.shared.frontProcessPID()
+        return pid > 0 ? pid : nil
+    }
+
     public static func windowLevel(_ windowID: CGWindowID) -> Int? {
         let symbols = SkyLightSymbols.shared
         guard let fn = symbols.getWindowLevel else { return nil }

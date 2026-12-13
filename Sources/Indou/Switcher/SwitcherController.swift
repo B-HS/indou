@@ -7,6 +7,10 @@ import PrivateWindowServer
 /// elements and the MRU order; the pure decisions live in `IndouKit`.
 @MainActor
 final class SwitcherController {
+    private static let commitConfirmationWindow: Duration = .seconds(1)
+    private static let hoverMoveThreshold: CGFloat = 3
+    private static let loggedWindowCount = 8
+
     private let store: PreferenceStore
     private let enumerator = WindowEnumerator()
     private let thumbnails = ThumbnailStore()
@@ -25,12 +29,12 @@ final class SwitcherController {
     private var activeProfile: ShortcutProfile?
 
     private var sessionGeneration = 0
+    private var sessionOpenedAt = ContinuousClock.now
 
-    private var orderCounter = 0
-    private var appActivationOrder: [pid_t: Int] = [:]
-    private var windowFocusOrder: [WindowID: Int] = [:]
-    private var lastFocusedWindow: (id: WindowID, pid: pid_t)?
-    private var activationObserver: NSObjectProtocol?
+    private let focusTracker = WindowFocusTracker()
+    private var focusHistory = FocusHistory()
+    private var unconfirmedCommit: (id: WindowID, deadline: ContinuousClock.Instant)?
+    private var hoverAnchor = CGPoint.zero
 
     init(store: PreferenceStore) {
         self.store = store
@@ -43,25 +47,8 @@ final class SwitcherController {
 
     func start() {
         eventTap.start()
-        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.didActivateApplicationNotification,
-            object: nil,
-            queue: .main
-        ) { [weak self] note in
-            guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                self.orderCounter += 1
-                self.appActivationOrder[app.processIdentifier] = self.orderCounter
-                // This activation fires right after commit() focuses a window; keep
-                // that window ranked above its own app's siblings (which would
-                // otherwise inherit the just-bumped per-app order).
-                if let last = self.lastFocusedWindow, last.pid == app.processIdentifier {
-                    self.orderCounter += 1
-                    self.windowFocusOrder[last.id] = self.orderCounter
-                }
-            }
-        }
+        focusTracker.onWindowFocused = { [weak self] id in self?.recordObservedFocus(id) }
+        focusTracker.start()
         // The CGEventTap is invalidated/disabled across sleep, display reconfig,
         // and fast user switching — recreate it on those events so the hotkey
         // keeps working after wake.
@@ -133,11 +120,17 @@ final class SwitcherController {
         eventTap.onFlagsChanged = { [weak self] modifiers in
             self?.handleFlagsChanged(modifiers)
         }
+        eventTap.onReenabled = { [weak self] in
+            self?.resyncModifiersAfterTapGap()
+        }
     }
 
     private func wireModel() {
         model.onHover = { [weak self] index in
             guard let self, self.store.settings.input.mouseHoverEnabled else { return }
+            let location = NSEvent.mouseLocation
+            guard hypot(location.x - self.hoverAnchor.x, location.y - self.hoverAnchor.y) >= Self.hoverMoveThreshold else { return }
+            self.hoverAnchor = location
             self.model.selectedIndex = index
         }
         model.onClick = { [weak self] index, additive in
@@ -234,6 +227,12 @@ final class SwitcherController {
         }
     }
 
+    /// While the tap was disabled its events went straight to the system, so a
+    /// modifier release in that gap never reached `handleFlagsChanged`.
+    private func resyncModifiersAfterTapGap() {
+        handleFlagsChanged(ModifierFlags(rawValue: UInt(CGEventSource.flagsState(.combinedSessionState).rawValue)))
+    }
+
     // MARK: - Session lifecycle
 
     private func openSession(profile: ShortcutProfile, reverse: Bool) {
@@ -245,6 +244,7 @@ final class SwitcherController {
         // instead of clobbering this one's results.
         sessionGeneration += 1
         let generation = sessionGeneration
+        sessionOpenedAt = .now
         // Opening already advances one step, like the classic alt-tab tap: forward
         // pre-selects the previous window (index 1 after MRU sort), reverse the last
         // (index count-1). Subsequent Tab presses advance from there.
@@ -263,9 +263,11 @@ final class SwitcherController {
     }
 
     private func loadWindows(for profile: ShortcutProfile, preserveSelection: Bool, generation: Int) async {
-        let live = await enumerator.enumerate(includeBackgroundApps: store.settings.general.showBackgroundApps)
+        let snapshot = await enumerator.enumerate(includeBackgroundApps: store.settings.general.showBackgroundApps)
 
         guard sessionActive, generation == sessionGeneration else { return }
+        let live = snapshot.windows
+        let currentWindowID = resolveCurrentWindow(observed: snapshot.focusedWindowID)
         if store.settings.appearance.showThumbnails {
             thumbnails.updateContent(enumerator.shareableWindows, keeping: Set(live.map { $0.state.id }))
         }
@@ -275,7 +277,7 @@ final class SwitcherController {
 
         let ranked = live.map { applyOrder(to: $0.state) }
         let context = FilterContext(
-            activeAppPID: NSWorkspace.shared.frontmostApplication?.processIdentifier,
+            activeAppPID: snapshot.frontmostPID,
             visibleSpaceIDs: store.settings.advanced.usePrivateSpaceAPIs ? SpaceQuery.visibleSpaceIDs() : [],
             switcherDisplayID: nil
         )
@@ -293,8 +295,16 @@ final class SwitcherController {
         if preserveSelection {
             model.selectedIndex = min(max(0, model.selectedIndex), count - 1)
         } else {
-            model.selectedIndex = ((pendingSteps % count) + count) % count
+            let windowCount = filtered.prefix { !$0.isAppEntry }.count
+            model.selectedIndex = GridNavigator.initialIndex(
+                count: windowCount > 0 ? windowCount : count,
+                currentIndex: currentWindowID.flatMap { id in filtered.firstIndex { $0.id == id } },
+                steps: pendingSteps
+            )
         }
+
+        let selectedIndex = model.selectedIndex
+        Log.windows.info("session windows count=\(count) current=\(currentWindowID ?? 0) selected=\(selectedIndex) order=\(filtered.prefix(Self.loggedWindowCount).map(\.id).description, privacy: .public)")
 
         // The modifier was released before the list was ready — focus the resolved
         // selection now instead of dropping the switch.
@@ -304,7 +314,15 @@ final class SwitcherController {
             return
         }
 
-        layoutAndPresent(count: count)
+        if !preserveSelection {
+            let remainingDelay = Duration.milliseconds(store.settings.animation.summonDelayMs) - (ContinuousClock.now - sessionOpenedAt)
+            if remainingDelay > .zero {
+                try? await Task.sleep(for: remainingDelay)
+                guard sessionActive, generation == sessionGeneration else { return }
+            }
+        }
+
+        layoutAndPresent(count: model.windows.count)
     }
 
     private func layoutAndPresent(count: Int) {
@@ -318,6 +336,7 @@ final class SwitcherController {
         )
         model.cellSize = cell
         model.columns = columns
+        hoverAnchor = NSEvent.mouseLocation
         backdrop.present()
         panel.present(on: screen, size: panelSize)
         guard store.settings.appearance.showThumbnails else { return }
@@ -372,9 +391,7 @@ final class SwitcherController {
             return
         }
         Log.windows.info("commit focus '\(selected.title)' (\(selected.appName)) wid=\(selected.id)")
-        orderCounter += 1
-        windowFocusOrder[selected.id] = orderCounter
-        lastFocusedWindow = (selected.id, selected.pid)
+        recordCommittedFocus(selected)
         focusAfterClosing(live)
     }
 
@@ -464,8 +481,39 @@ final class SwitcherController {
 
     private func applyOrder(to state: WindowState) -> WindowState {
         var s = state
-        s.lastFocusOrder = windowFocusOrder[state.id] ?? appActivationOrder[state.pid] ?? 0
+        s.lastFocusOrder = focusHistory.order(for: state.id)
         return s
+    }
+
+    /// A focus reported by the tracker. Until the window Indou just committed
+    /// reports back, any other report is the previous activation arriving late.
+    private func recordObservedFocus(_ id: WindowID) {
+        if let commit = unconfirmedCommit, ContinuousClock.now < commit.deadline, id != commit.id { return }
+        unconfirmedCommit = nil
+        Log.windows.debug("focus observed wid=\(id)")
+        focusHistory.record(id)
+    }
+
+    /// Ranks the committed window first right away so an immediate second
+    /// trigger toggles back, before the system reports the focus change.
+    private func recordCommittedFocus(_ window: WindowState) {
+        guard !window.isAppEntry, focusHistory.mostRecent != window.id else {
+            unconfirmedCommit = nil
+            return
+        }
+        focusHistory.record(window.id)
+        unconfirmedCommit = (window.id, ContinuousClock.now + Self.commitConfirmationWindow)
+    }
+
+    /// The window the user is on when the switcher opens. A commit that has not
+    /// reported back yet wins over what the previous app still says; otherwise the
+    /// observed window is ranked first in case its focus change was never seen.
+    private func resolveCurrentWindow(observed: WindowID?) -> WindowID? {
+        if let commit = unconfirmedCommit, ContinuousClock.now < commit.deadline { return commit.id }
+        unconfirmedCommit = nil
+        guard let observed else { return nil }
+        focusHistory.record(observed)
+        return observed
     }
 
     private func shouldYieldToNativeShortcut() -> Bool {

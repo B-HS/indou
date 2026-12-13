@@ -10,9 +10,8 @@ enum WindowActions {
     private static let axMessagingTimeoutSeconds: Float = 0.5
 
     static func focus(_ window: LiveWindow, usePrivateFocus: Bool) {
-        // App stand-in (no window): just bring the app forward.
         if window.state.isAppEntry {
-            NSRunningApplication(processIdentifier: window.state.pid)?.activate()
+            reopen(pid: window.state.pid)
             return
         }
         // Restore a minimized window before raising it.
@@ -26,6 +25,23 @@ enum WindowActions {
             axWindow: window.axElement,
             usePrivate: usePrivateFocus && !ChromiumCompatibility.requiresPublicWindowFocus(window.state.appBundleID)
         )
+    }
+
+    /// Brings a windowless app forward the way a Dock click does. A plain
+    /// `NSRunningApplication.activate()` from a background app is ignored by the
+    /// system, and the app has no window to raise.
+    private static func reopen(pid: pid_t) {
+        guard let app = NSRunningApplication(processIdentifier: pid) else { return }
+        guard let bundleURL = app.bundleURL else {
+            app.activate()
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        NSWorkspace.shared.openApplication(at: bundleURL, configuration: configuration) { _, error in
+            guard let error else { return }
+            Log.windows.error("reopen pid=\(pid) failed: \(String(describing: error))")
+        }
     }
 
     static func close(_ window: LiveWindow) {

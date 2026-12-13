@@ -161,18 +161,34 @@ public struct WindowFilterResolver: Sendable {
     private func sorted(_ windows: [WindowState], by order: WindowOrder) -> [WindowState] {
         switch order {
         case .recentlyFocused:
-            return windows.sorted { $0.lastFocusOrder > $1.lastFocusOrder }
+            return windows.sorted(by: isMoreRecentlyFocused)
         case .recentlyCreated:
-            return windows.sorted { $0.creationOrder > $1.creationOrder }
+            return windows.sorted {
+                if $0.creationOrder != $1.creationOrder { return $0.creationOrder > $1.creationOrder }
+                return $0.id > $1.id
+            }
         case .alphabetical:
-            return windows.sorted { $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle) == .orderedAscending }
+            return windows.sorted {
+                let comparison = $0.displayTitle.localizedCaseInsensitiveCompare($1.displayTitle)
+                if comparison != .orderedSame { return comparison == .orderedAscending }
+                return $0.id < $1.id
+            }
         case .space:
             return windows.sorted {
                 let a = $0.spaceIDs.first ?? Int.max
                 let b = $1.spaceIDs.first ?? Int.max
                 if a != b { return a < b }
-                return $0.lastFocusOrder > $1.lastFocusOrder
+                return isMoreRecentlyFocused($0, $1)
             }
         }
+    }
+
+    /// MRU comparison with a total order: observed focus first, then the window
+    /// server's front-to-back stacking for windows never seen focused, then the
+    /// window id so the result never depends on input order.
+    private func isMoreRecentlyFocused(_ a: WindowState, _ b: WindowState) -> Bool {
+        if a.lastFocusOrder != b.lastFocusOrder { return a.lastFocusOrder > b.lastFocusOrder }
+        if a.stackingRank != b.stackingRank { return a.stackingRank < b.stackingRank }
+        return a.id > b.id
     }
 }

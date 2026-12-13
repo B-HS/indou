@@ -73,6 +73,20 @@ struct WindowFilterTests {
         #expect(r.map(\.id) == [1, 2, 3, 4])
     }
 
+    @Test("포커스 기록이 없는 창은 화면 앞뒤 순서, 그다음 창 id 로 정렬")
+    func mruFallsBackToStackingOrder() {
+        let windows = [
+            WindowState(id: 1, title: "offscreen-old"),
+            WindowState(id: 2, title: "back", stackingRank: 3),
+            WindowState(id: 3, title: "front", stackingRank: 0),
+            WindowState(id: 4, title: "offscreen-new"),
+            WindowState(id: 5, title: "focused", lastFocusOrder: 7, stackingRank: 5),
+        ]
+        let expected: [WindowID] = [5, 3, 2, 4, 1]
+        #expect(WindowFilterResolver().resolve(windows: windows, criteria: .init()).map(\.id) == expected)
+        #expect(WindowFilterResolver().resolve(windows: windows.reversed(), criteria: .init()).map(\.id) == expected)
+    }
+
     @Test("앱 엔트리는 MRU 가 높아도 항상 맨 뒤")
     func appEntriesAlwaysLast() {
         let windows = [

@@ -12,6 +12,8 @@ final class EventTapController {
     var onKeyDown: ((_ modifiers: ModifierFlags, _ keyCode: UInt16) -> Bool)?
     /// Called on every modifier change while running.
     var onFlagsChanged: ((_ modifiers: ModifierFlags) -> Void)?
+    /// Called after the system disabled the tap and it was switched back on.
+    var onReenabled: (() -> Void)?
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -60,6 +62,7 @@ final class EventTapController {
         if let tap {
             CGEvent.tapEnable(tap: tap, enable: true)
             Log.hotkey.info("event tap re-enabled after disable")
+            onReenabled?()
         }
     }
 

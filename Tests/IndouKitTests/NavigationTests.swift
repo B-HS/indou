@@ -40,6 +40,71 @@ struct GridNavigatorTests {
     }
 }
 
+@Suite("스위처 첫 선택")
+struct InitialSelectionTests {
+    @Test("현재 창이 맨 앞이면 정방향은 직전 창, 역방향은 마지막 창")
+    func currentWindowFirst() {
+        #expect(GridNavigator.initialIndex(count: 5, currentIndex: 0, steps: 1) == 1)
+        #expect(GridNavigator.initialIndex(count: 5, currentIndex: 0, steps: -1) == 4)
+    }
+
+    @Test("현재 창이 목록에 없으면 정방향은 가장 최근 창, 역방향은 마지막 창")
+    func currentWindowMissing() {
+        #expect(GridNavigator.initialIndex(count: 5, currentIndex: nil, steps: 1) == 0)
+        #expect(GridNavigator.initialIndex(count: 5, currentIndex: nil, steps: 2) == 1)
+        #expect(GridNavigator.initialIndex(count: 5, currentIndex: nil, steps: -1) == 4)
+    }
+
+    @Test("현재 창이 중간에 있으면 그 위치 기준으로 이동")
+    func currentWindowInMiddle() {
+        #expect(GridNavigator.initialIndex(count: 5, currentIndex: 3, steps: 1) == 4)
+        #expect(GridNavigator.initialIndex(count: 5, currentIndex: 4, steps: 1) == 0)
+        #expect(GridNavigator.initialIndex(count: 5, currentIndex: 3, steps: -1) == 2)
+    }
+
+    @Test("창이 하나뿐이면 그 창")
+    func singleWindow() {
+        #expect(GridNavigator.initialIndex(count: 1, currentIndex: 0, steps: 1) == 0)
+        #expect(GridNavigator.initialIndex(count: 0, currentIndex: nil, steps: 1) == 0)
+    }
+}
+
+@Suite("FocusHistory")
+struct FocusHistoryTests {
+    @Test("나중에 포커스한 창일수록 순서 값이 큼")
+    func laterFocusRanksHigher() {
+        var history = FocusHistory()
+        history.record(10)
+        history.record(20)
+        #expect(history.order(for: 20) > history.order(for: 10))
+        #expect(history.mostRecent == 20)
+    }
+
+    @Test("다시 포커스한 창이 맨 앞으로 옴")
+    func refocusMovesToFront() {
+        var history = FocusHistory()
+        history.record(10)
+        history.record(20)
+        history.record(10)
+        #expect(history.order(for: 10) > history.order(for: 20))
+        #expect(history.mostRecent == 10)
+    }
+
+    @Test("이미 가장 최근인 창을 다시 기록해도 변화 없음")
+    func recordingMostRecentIsNoOp() {
+        var history = FocusHistory()
+        history.record(10)
+        let before = history
+        history.record(10)
+        #expect(history == before)
+    }
+
+    @Test("포커스한 적 없는 창은 0")
+    func unseenWindowIsZero() {
+        #expect(FocusHistory().order(for: 99) == 0)
+    }
+}
+
 @Suite("SelectionState")
 struct SelectionStateTests {
     private let windows = [WindowState(id: 10), WindowState(id: 20), WindowState(id: 30)]

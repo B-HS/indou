@@ -72,7 +72,10 @@ struct SwitcherView: View {
         .background(GeometryReader { geo in
             Color.clear.preference(key: CellFrameKey.self, value: [window.id: geo.frame(in: .named("grid"))])
         })
-        .onHover { if $0 { model.onHover?(index) } }
+        .onContinuousHover { phase in
+            guard case .active = phase else { return }
+            model.onHover?(index)
+        }
         .onTapGesture {
             let additive = NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)
             model.onClick?(index, additive)

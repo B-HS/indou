@@ -11,6 +11,15 @@ struct LiveWindow: Sendable {
     nonisolated(unsafe) var axElement: AXUIElement?
 }
 
+/// One enumeration pass: every switchable window plus which of them the user is
+/// on right now.
+struct WindowSnapshot: Sendable {
+    let windows: [LiveWindow]
+    let frontmostPID: pid_t?
+    /// The frontmost app's focused window, when it is one of `windows`.
+    let focusedWindowID: WindowID?
+}
+
 /// Collects all switchable windows by unioning ScreenCaptureKit's on-screen list
 /// (accurate ids, frames, titles, owning app) with a per-app Accessibility pass
 /// (minimized state, subrole, and the `AXUIElement` for actions, plus minimized
@@ -22,11 +31,13 @@ final class WindowEnumerator {
     private var nextCreation = 0
     private(set) var shareableWindows: [WindowID: SCWindow] = [:]
 
-    func enumerate(includeBackgroundApps: Bool) async -> [LiveWindow] {
+    func enumerate(includeBackgroundApps: Bool) async -> WindowSnapshot {
         let apps = runningRegularApps()
+        let frontmostPID = WindowFocusTracker.frontmostPID()
         async let scWindowsRequest = Self.fetchShareableWindows()
         async let accessibilityRequest = Self.collectAccessibilityWindows(apps: apps)
-        let (scWindows, axByWindowID) = await (scWindowsRequest, accessibilityRequest)
+        async let focusRequest = Self.collectFocus(frontmostPID: frontmostPID == ownPID ? nil : frontmostPID)
+        let (scWindows, axByWindowID, focus) = await (scWindowsRequest, accessibilityRequest, focusRequest)
         shareableWindows = Dictionary(scWindows.map { ($0.windowID, $0) }, uniquingKeysWith: { a, _ in a })
         let scByID = shareableWindows
         let pidsWithStandardWindow = Set(axByWindowID.values.filter { $0.isStandardWindow == true }.map(\.pid))
@@ -83,6 +94,13 @@ final class WindowEnumerator {
             merged[id] = LiveWindow(state: state, axElement: nil)
         }
 
+        let stackingRanks = Dictionary(focus.stacking.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for id in merged.keys {
+            merged[id]?.state.stackingRank = stackingRanks[id] ?? .max
+        }
+        let focusCandidates = focus.focusedWindowIDs + focus.stacking.filter { $0.pid == frontmostPID }.map(\.id)
+        let focusedWindowID = focusCandidates.first { merged[$0] != nil }
+
         // 3. Optional: a stand-in entry per running regular app that has no window
         //    at all (background / all-windows-closed processes — what Force Quit
         //    lists but a window switcher normally omits).
@@ -105,7 +123,7 @@ final class WindowEnumerator {
             }
         }
 
-        return Array(merged.values)
+        return WindowSnapshot(windows: Array(merged.values), frontmostPID: frontmostPID, focusedWindowID: focusedWindowID)
     }
 
     /// A synthetic CGWindowID for an app stand-in: the pid with the high bit set so
@@ -130,6 +148,18 @@ final class WindowEnumerator {
             Log.windows.error("SCShareableContent failed: \(String(describing: error))")
             return []
         }
+    }
+
+    private struct FocusInfo: Sendable {
+        let focusedWindowIDs: [WindowID]
+        let stacking: [WindowStacking.Entry]
+    }
+
+    nonisolated private static func collectFocus(frontmostPID: pid_t?) async -> FocusInfo {
+        FocusInfo(
+            focusedWindowIDs: frontmostPID.map(WindowFocusTracker.focusedWindowIDs(of:)) ?? [],
+            stacking: WindowStacking.onScreenFrontToBack()
+        )
     }
 
     // MARK: - Accessibility pass
